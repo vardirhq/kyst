@@ -31,13 +31,21 @@ function parse(json) {
 
 export async function loadForecasts(points, { concurrency = 6, onProgress } = {}) {
   const out = new Map();
-  let next = 0, done = 0;
+  const urlFor = (p) => `${API}?lat=${p.lat.toFixed(4)}&lon=${p.lon.toFixed(4)}`;
+  // One request first: if the API can't be reached at all (offline, or a page
+  // that may not fetch from other hosts), give up at once instead of 48 times.
+  try {
+    const res = await fetch(urlFor(points[0]));
+    if (res.ok) out.set(points[0].id, parse(await res.json()));
+  } catch (e) {
+    return out;
+  }
+  let next = 1, done = 1;
   async function worker() {
     while (next < points.length) {
       const p = points[next++];
-      const url = `${API}?lat=${p.lat.toFixed(4)}&lon=${p.lon.toFixed(4)}`;
       try {
-        const res = await fetch(url);
+        const res = await fetch(urlFor(p));
         if (res.ok) out.set(p.id, parse(await res.json()));
       } catch (e) { /* one missing point leaves a gap, not a broken map */ }
       done++;
