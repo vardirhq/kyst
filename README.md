@@ -36,3 +36,7 @@ data/coast.json   Simplified coastlines
 
 - Weather: [MET Norway Locationforecast 2.0](https://api.met.no/weatherapi/locationforecast/2.0/documentation), licensed under [NLOD 2.0 and CC BY 4.0](https://api.met.no/doc/License). The page credits MET Norway as the licence requires. Each visit makes one request per forecast point (48), and the browser cache honours MET's `Expires` headers. If traffic grows, put a small caching proxy in front, as MET's [terms of service](https://api.met.no/doc/TermsOfService) ask.
 - Map: [Natural Earth](https://www.naturalearthdata.com/) 1:10m countries, public domain, simplified and clipped.
+
+## Publishing
+
+Push to `main` deploys with GitHub Actions (`.github/workflows/deploy-pages.yml`). One-time setup: in the repository settings, set **Settings → Pages → Source** to **GitHub Actions**.
