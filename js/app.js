@@ -4,11 +4,12 @@ import { POINTS, TOWNS } from './places.js';
 import { loadForecasts, fromSnapshot, sample, forecastEnd } from './weather.js';
 import { makeProjection, buildShapes, landMask, drawBase } from './map.js';
 import { windGrid, createFlow } from './flow.js';
+import { loadAurora, makeAurora, auroraField, bestAurora } from './aurora.js';
 import { renderPanel } from './panel.js';
 import { initLang, setLang, getLang, t, clock, dayClock } from './i18n.js';
 
 const $ = (id) => document.getElementById(id);
-const base = $('base'), trailC = $('trail'), fxC = $('fx');
+const base = $('base'), skyC = $('sky'), trailC = $('trail'), fxC = $('fx');
 const labelsEl = $('labels'), panelEl = $('panel');
 const slider = $('time'), timeLabel = $('timeLabel'), playBtn = $('play');
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
@@ -24,9 +25,12 @@ const state = {
   view: null,
   zoom: { k: 1, x: 0, y: 0 },
   playing: null,
+  aurora: null,  // NOAA's aurora forecast, or null
+  relief: null,  // shaded relief image, once loaded
+  lights: null,  // [[lon, lat, population]] for the lights at night
 };
 
-const flow = createFlow(trailC, fxC);
+const flow = createFlow(trailC, fxC, skyC);
 
 // With live data the clock is real time; with the saved snapshot it stays at
 // the snapshot's first hour.
@@ -36,7 +40,7 @@ const shownTime = () => (state.offset === 0 ? clockNow() : state.start + state.o
 function layout() {
   const w = window.innerWidth, h = window.innerHeight;
   const dpr = Math.min(2, window.devicePixelRatio || 1);
-  for (const c of [base, trailC, fxC]) {
+  for (const c of [base, skyC, trailC, fxC]) {
     c.width = Math.round(w * dpr); c.height = Math.round(h * dpr);
     c.style.width = w + 'px'; c.style.height = h + 'px';
   }
@@ -76,16 +80,18 @@ function render(quick) {
   const v = state.view;
   const time = shownTime();
   const conditions = conditionsAt(time);
-  const light = drawBase(base, v.dpr, v.shapes, v.proj, time, conditions, { arctic: t('arctic') });
+  const light = drawBase(base, v.dpr, v.shapes, v.proj, time, conditions, { arctic: t('arctic') },
+    { relief: state.relief, lights: state.lights, zoomK: state.zoom.k });
   placeLabels(conditions, v.proj);
   if (quick) { flow.clear(); return; }
   if (!v.mask) v.mask = landMask(v.shapes, v.proj);
   const viewKey = `${v.w}x${v.h}@${v.dpr}:${state.zoom.k},${state.zoom.x},${state.zoom.y}`;
   const scene = { w: v.w, h: v.h, dpr: v.dpr, proj: v.proj, mask: v.mask, light, conditions,
-    wind: windGrid(v.proj, conditions), viewKey };
+    wind: windGrid(v.proj, conditions), viewKey,
+    aurora: auroraField(v.proj, state.aurora, light, conditions, time) };
   flow.setScene(scene);
   if (reduceMotion.matches) flow.still(); else flow.start();
-  updateFacts(conditions);
+  updateFacts(conditions, time);
   updateTimeLabel(time);
   if (state.selected) openPanel(state.selected, false);
 }
@@ -131,21 +137,24 @@ function placeLabels(conditions, proj) {
   }
 }
 
-function updateFacts(conditions) {
+function updateFacts(conditions, time) {
   const towns = conditions.filter((c) => !c.sea && c.now);
   const el = $('facts');
   if (!towns.length) return;
   const by = (f) => towns.reduce((a, b) => (f(b) > f(a) ? b : a));
   const windy = by((c) => c.now.wind), warm = by((c) => c.now.temp), cold = by((c) => -c.now.temp);
-  el.innerHTML = '';
-  for (const [label, c, value] of [
+  const facts = [
     [t('windiest'), windy, `${Math.round(windy.now.wind)} ${t('ms')}`],
     [t('warmest'), warm, deg(warm.now.temp)],
     [t('coldest'), cold, deg(cold.now.temp)],
-  ]) {
+  ];
+  const aurora = bestAurora(state.aurora, towns, time);
+  if (aurora) facts.unshift([t('aurora'), aurora.town, `${Math.round(aurora.value)} %`, 'is-aurora']);
+  el.innerHTML = '';
+  for (const [label, c, value, extra] of facts) {
     const b = document.createElement('button');
     b.type = 'button';
-    b.className = 'fact';
+    b.className = 'fact' + (extra ? ' ' + extra : '');
     b.innerHTML = '<span class="k"></span><span class="v"></span>';
     b.querySelector('.k').textContent = label;
     b.querySelector('.v').textContent = `${c.name} ${value}`;
@@ -287,15 +296,21 @@ function setupGestures() {
 
 async function refresh() {
   const status = $('status');
-  const loaded = await loadForecasts(POINTS, {
-    onProgress: (d, n) => { if (!state.forecasts.size) status.textContent = t('loading', d, n); },
-  });
+  const [loaded, aurora] = await Promise.all([
+    loadForecasts(POINTS, {
+      onProgress: (d, n) => { if (!state.forecasts.size) status.textContent = t('loading', d, n); },
+    }),
+    loadAurora(),
+  ]);
+  if (loaded.size) state.aurora = aurora;
   if (!loaded.size) {
     if (state.forecasts.size) return; // keep what is on screen
     try {
-      const snap = fromSnapshot(await (await fetch('data/snapshot.json')).json());
+      const json = await (await fetch('data/snapshot.json')).json();
+      const snap = fromSnapshot(json);
       state.forecasts = snap.forecasts;
       state.snapshotAt = snap.at;
+      state.aurora = json.aurora ? makeAurora(json.aurora) : null;
     } catch (e) {
       status.textContent = t('loadFailed');
       setTimeout(refresh, 60000);
@@ -321,6 +336,16 @@ async function main() {
   state.coast = await (await fetch('data/coast.json')).json();
   layout();
   render(true);
+  // Relief and lights are extras: the map works without them, and they
+  // arrive while the forecasts load.
+  const relief = new Image();
+  relief.decoding = 'async';
+  relief.src = 'data/relief.jpg';
+  const extras = Promise.all([
+    relief.decode().then(() => { state.relief = relief; }, () => {}),
+    fetch('data/lights.json').then((r) => r.json()).then((l) => { state.lights = l; }, () => {}),
+  ]);
+  extras.then(() => { if (state.forecasts.size) render(); else render(true); });
   setupGestures();
   await refresh();
   const touch = matchMedia('(pointer: coarse)').matches;

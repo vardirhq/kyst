@@ -11,7 +11,7 @@ body {
 button { font: inherit; color: inherit; }
 
 canvas { position: fixed; inset: 0; display: block; }
-#trail, #fx { pointer-events: none; }
+#sky, #trail, #fx { pointer-events: none; }
 
 .glass {
   background: rgba(11, 15, 24, 0.66);
@@ -58,6 +58,7 @@ canvas { position: fixed; inset: 0; display: block; }
 .sw-wind { width: 44px; height: 3px; background: linear-gradient(90deg, rgba(205,228,238,.45), #EEF6F8 30%, #FFECA0 55%, #FFB65C 78%, #FF7054); }
 .sw-rain { background: repeating-linear-gradient(95deg, transparent 0 3px, #96BEFF 3px 4.5px); }
 .sw-snow { background: radial-gradient(circle, #fff 1px, transparent 1.4px) 0 0 / 5px 5px; }
+.sw-aurora { background: linear-gradient(180deg, rgba(175,100,255,.7), #46FFA5 60%, rgba(70,255,165,.2)); filter: blur(.3px); }
 .sw-dusk { background: #E59668; opacity: 0.8; }
 
 /* ── Town labels ──────────────────────────────────────────── */
@@ -207,4 +208,17 @@ body.is-ready .labels, body.is-ready .facts, body.is-ready .legend { opacity: 1;
 
 @media (prefers-reduced-motion: reduce) {
   .panel { animation: none; }
+}
+
+/* Northern lights in the facts list */
+.fact.is-aurora .v { color: #7DFFC0; text-shadow: 0 0 12px rgba(70, 255, 165, 0.55); }
+
+/* Credits stay readable over bright daylit land. */
+.credit {
+  right: 14px; bottom: 8px; padding: 3px 8px; border-radius: 6px;
+  background: rgba(9, 14, 24, 0.55); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+  color: rgba(231, 232, 236, 0.72);
+}
+@media (max-width: 899px) {
+  .credit { left: 8px; right: 8px; bottom: 4px; padding: 2px 6px; }
 }

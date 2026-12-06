@@ -13,6 +13,10 @@ export const COLORS = {
   twilight: [229, 150, 104],
   cloudDay: [190, 197, 206], cloudNight: [112, 126, 150],
 };
+// Extent of data/relief.jpg, a hillshade baked on this same projection
+// (grey 128 is flat ground).
+export const RELIEF = { west: -2, east: 42, south: 53, north: 72.6 };
+
 const css = ([r, g, b], a = 1) => `rgba(${r},${g},${b},${a})`;
 export const mixColor = (a, b, f) => a.map((x, i) => Math.round(x + (b[i] - x) * f));
 
@@ -48,7 +52,10 @@ function pathFor(polys, proj) {
 }
 
 export function buildShapes(coast, proj) {
-  return { norway: pathFor(coast.norway, proj), neighbours: pathFor(coast.neighbours, proj) };
+  const norway = pathFor(coast.norway, proj), neighbours = pathFor(coast.neighbours, proj);
+  const land = new Path2D();
+  land.addPath(norway); land.addPath(neighbours);
+  return { norway, neighbours, land };
 }
 
 // One byte per CSS pixel: 1 on land, 0 at sea. Particles use it to stay offshore.
@@ -108,26 +115,103 @@ function lightGrid(proj, time, cell) {
   };
 }
 
-function paintScene(ctx, shapes, proj, sea, land, nb) {
+function paintScene(ctx, shapes, proj, sea, land, nb, relief, strength) {
   ctx.fillStyle = css(sea);
   ctx.fillRect(0, 0, proj.width, proj.height);
   ctx.fillStyle = css(nb);
   ctx.fill(shapes.neighbours);
   ctx.fillStyle = css(land);
   ctx.fill(shapes.norway);
+  if (relief) {
+    // Mountains and valleys: light from the north-west, on land only.
+    const [x0, y0] = proj.project(RELIEF.west, RELIEF.north);
+    const [x1, y1] = proj.project(RELIEF.east, RELIEF.south);
+    ctx.save();
+    ctx.clip(shapes.land);
+    ctx.globalCompositeOperation = 'hard-light';
+    ctx.globalAlpha = strength;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(relief, x0, y0, x1 - x0, y1 - y0);
+    ctx.restore();
+  }
 }
 
-export function drawBase(canvas, dpr, shapes, proj, time, conditions, labels) {
+let cached = null;
+function sceneCache(canvas, dpr, shapes, proj, relief) {
+  if (cached && cached.shapes === shapes && cached.relief === relief &&
+      cached.w === canvas.width && cached.h === canvas.height) return cached;
+  const paint = (sea, land, nb, strength) => {
+    const c = makeCanvas(canvas.width, canvas.height);
+    const x = c.getContext('2d');
+    x.setTransform(dpr, 0, 0, dpr, 0, 0);
+    paintScene(x, shapes, proj, sea, land, nb, relief, strength);
+    return c;
+  };
+  cached = { shapes, relief, w: canvas.width, h: canvas.height,
+    night: paint(COLORS.seaNight, COLORS.landNight, COLORS.nbNight, 0.75),
+    day: paint(COLORS.seaDay, COLORS.landDay, COLORS.nbDay, 0.9) };
+  return cached;
+}
+
+// A reusable canvas for the masked daylight, so each frame doesn't allocate one.
+let spare = null;
+function scratch(w, h) {
+  if (!spare || spare.width !== w || spare.height !== h) spare = makeCanvas(w, h);
+  return spare;
+}
+
+// One soft warm dot, drawn many times for the lights of towns and villages.
+let glow = null;
+function glowSprite() {
+  if (glow) return glow;
+  glow = makeCanvas(64, 64);
+  const x = glow.getContext('2d');
+  const g = x.createRadialGradient(32, 32, 0, 32, 32, 32);
+  g.addColorStop(0, 'rgba(255,236,200,1)');
+  g.addColorStop(0.12, 'rgba(255,200,130,0.85)');
+  g.addColorStop(0.4, 'rgba(255,160,80,0.22)');
+  g.addColorStop(1, 'rgba(255,140,60,0)');
+  x.fillStyle = g;
+  x.fillRect(0, 0, 64, 64);
+  return glow;
+}
+
+// Places with people, lit where it is dark. `lights` is [[lon, lat, pop]].
+function drawLights(ctx, proj, light, lights, zoomK) {
+  const sprite = glowSprite();
+  const grow = Math.sqrt(zoomK);
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [lon, lat, pop] of lights) {
+    const [x, y] = proj.project(lon, lat);
+    if (x < -40 || y < -40 || x > proj.width + 40 || y > proj.height + 40) continue;
+    const dark = 1 - light.at(x, y);
+    if (dark < 0.05) continue;
+    const r = (2.2 + Math.sqrt(pop) / 55) * grow;
+    ctx.globalAlpha = Math.min(1, 0.22 + Math.log10(pop) / 9) * dark;
+    ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
+  }
+  ctx.restore();
+}
+
+export function drawBase(canvas, dpr, shapes, proj, time, conditions, labels, extras = {}) {
+  const { relief = null, lights = null, zoomK = 1 } = extras;
   const ctx = canvas.getContext('2d');
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const light = lightGrid(proj, time, 14);
 
-  // Night first, then the daylit version masked by the light grid.
-  paintScene(ctx, shapes, proj, COLORS.seaNight, COLORS.landNight, COLORS.nbNight);
-  const day = makeCanvas(canvas.width, canvas.height);
+  // Night first, then the daylit version masked by the light grid. Both
+  // scenes only change with the view, so they are kept until it moves.
+  const scenes = sceneCache(canvas, dpr, shapes, proj, relief);
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(scenes.night, 0, 0);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  const day = scratch(canvas.width, canvas.height);
   const dctx = day.getContext('2d');
+  dctx.setTransform(1, 0, 0, 1, 0, 0);
+  dctx.globalCompositeOperation = 'copy';
+  dctx.drawImage(scenes.day, 0, 0);
   dctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  paintScene(dctx, shapes, proj, COLORS.seaDay, COLORS.landDay, COLORS.nbDay);
   dctx.globalCompositeOperation = 'destination-in';
   dctx.imageSmoothingQuality = 'high';
   dctx.drawImage(light.dayAlpha, 0, 0, light.cellW, light.cellH);
@@ -144,6 +228,8 @@ export function drawBase(canvas, dpr, shapes, proj, time, conditions, labels) {
   ctx.globalAlpha = 0.35;
   ctx.drawImage(light.dusk, 0, 0, light.cellW, light.cellH);
   ctx.restore();
+
+  if (lights) drawLights(ctx, proj, light, lights, zoomK);
 
   // Cloud cover as soft veils around each forecast point.
   const r = 115 * proj.kmToPx;

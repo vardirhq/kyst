@@ -61,13 +61,16 @@ export function windGrid(proj, conditions) {
   };
 }
 
-export function createFlow(trailCanvas, fxCanvas) {
+export function createFlow(trailCanvas, fxCanvas, skyCanvas) {
   const trail = trailCanvas.getContext('2d');
   const fx = fxCanvas.getContext('2d');
+  const sky = skyCanvas.getContext('2d');
   let state = null;
   let particles = [];
   let drops = [];
   let last = 0;
+  let clockT = Math.random() * 100; // seconds, for the aurora's motion
+  let aur = null;                   // aurora field and its small canvas
 
   function seaSpot(mask, w, h) {
     for (let n = 0; n < 40; n++) {
@@ -110,6 +113,48 @@ export function createFlow(trailCanvas, fxCanvas) {
       }
     }
     drops.forEach((d) => respawnDrop(d, true));
+
+    aur = null;
+    if (!next.aurora) {
+      sky.setTransform(1, 0, 0, 1, 0, 0);
+      sky.clearRect(0, 0, skyCanvas.width, skyCanvas.height);
+    } else {
+      const a = next.aurora;
+      const small = document.createElement('canvas');
+      small.width = a.gw; small.height = a.gh;
+      aur = { a, small, img: small.getContext('2d').createImageData(a.gw, a.gh), next: 0 };
+    }
+  }
+
+  // Aurora: a few wavy curtains running east and west, brightening and
+  // fading along their length, with faint rays; green at the bottom, violet
+  // higher up. The forecast decides where and how strong. Drawn on its own
+  // layer about ten times a second: it moves slowly, and that keeps it cheap.
+  function drawAurora(T) {
+    const { a, img, small } = aur;
+    const d = img.data;
+    for (const k of a.active) {
+      const lo = a.lon[k], la = a.lat[k];
+      const wave = la * 2.6 + 1.4 * Math.sin(lo * 0.21 + T * 0.045) + 0.6 * Math.sin(lo * 0.57 - T * 0.07);
+      // Position within a band, 0 at its sharp southern edge, 1 at its faded
+      // northern side: like real curtains, bright at the bottom, fading up.
+      let q = (wave + T * 0.03) / (Math.PI * 2);
+      q -= Math.floor(q);
+      const curtain = Math.min(1, q * 14) * Math.pow(1 - q, 2.6);
+      const violet = Math.max(0, 1 - Math.abs(q - 0.42) / 0.22) * 0.55;
+      const along = 0.3 + 0.7 * (0.5 + 0.5 * Math.sin(lo * 0.38 - T * 0.11 + wave * 0.5));
+      const rays = 0.82 + 0.18 * Math.sin(lo * 11 + 3 * Math.sin(la * 1.3 + T * 0.3) + T * 0.9);
+      const v = a.I[k] * (0.1 + 0.9 * curtain * along) * rays + a.I[k] * violet * along * 0.35;
+      const f = Math.min(1, violet * 1.4);
+      const o = k * 4;
+      d[o] = 70 + 100 * f; d[o + 1] = 255 - 165 * f; d[o + 2] = 160 + 95 * f;
+      d[o + 3] = Math.min(255, v * 290);
+    }
+    small.getContext('2d').putImageData(img, 0, 0);
+    sky.setTransform(1, 0, 0, 1, 0, 0);
+    sky.clearRect(0, 0, skyCanvas.width, skyCanvas.height);
+    sky.setTransform(state.dpr, 0, 0, state.dpr, 0, 0);
+    sky.drawImage(small, 0, 0, a.gw * a.cell, a.gh * a.cell);
   }
 
   function respawnDrop(d, scatter) {
@@ -154,6 +199,8 @@ export function createFlow(trailCanvas, fxCanvas) {
 
     fx.setTransform(dpr, 0, 0, dpr, 0, 0);
     fx.clearRect(0, 0, state.w, state.h);
+    clockT += dt;
+    if (aur && clockT >= aur.next) { drawAurora(clockT); aur.next = clockT + 0.1; }
     for (const d of drops) {
       d.age += dt;
       if (d.age > d.life) respawnDrop(d, false);
@@ -197,7 +244,8 @@ export function createFlow(trailCanvas, fxCanvas) {
       running = false;
       trail.setTransform(1, 0, 0, 1, 0, 0); trail.clearRect(0, 0, trailCanvas.width, trailCanvas.height);
       fx.setTransform(1, 0, 0, 1, 0, 0); fx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
-      state = null;
+      sky.setTransform(1, 0, 0, 1, 0, 0); sky.clearRect(0, 0, skyCanvas.width, skyCanvas.height);
+      state = null; aur = null;
     },
     start() { if (!running) { running = true; last = performance.now(); requestAnimationFrame(frame); } },
     stop() { running = false; },
