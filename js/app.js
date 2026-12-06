@@ -354,11 +354,16 @@ async function main() {
   render(true);
   // Relief and lights are extras: the map works without them, and they
   // arrive while the forecasts load.
+  // The load event, not decode(): some mobile browsers reject decode() on
+  // a large image that has loaded fine, and the relief was then skipped.
   const relief = new Image();
-  relief.decoding = 'async';
+  const reliefLoaded = new Promise((resolve) => {
+    relief.onload = () => { if (relief.naturalWidth) state.relief = relief; resolve(); };
+    relief.onerror = () => resolve();
+  });
   relief.src = 'data/relief.jpg';
   const extras = Promise.all([
-    relief.decode().then(() => { state.relief = relief; }, () => {}),
+    reliefLoaded,
     fetch('data/lights.json').then((r) => r.json()).then((l) => { state.lights = l; }, () => {}),
   ]);
   extras.then(() => { if (state.forecasts.size) render(); else render(true); });

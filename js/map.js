@@ -184,7 +184,8 @@ function glowSprite() {
 // Places with people, lit where it is dark. `lights` is [[lon, lat, pop]].
 function drawLights(ctx, proj, light, lights, zoomK, cloudAt) {
   const sprite = glowSprite();
-  const grow = Math.sqrt(zoomK);
+  // Sized with the map: smaller on a phone's whole-coast view, larger zoomed in.
+  const grow = Math.max(0.45, Math.sqrt(proj.scale / 60));
   ctx.save();
   ctx.globalCompositeOperation = 'lighter';
   for (const [lon, lat, pop] of lights) {
