@@ -37,8 +37,7 @@ canvas { position: fixed; inset: 0; display: block; }
   font-family: 'Space Mono', monospace; font-size: 12px; letter-spacing: 0.1em; text-transform: uppercase;
   color: #9D9BF0;
 }
-.status { margin: 14px 0 0; font-size: 14px; color: #C9CCD1; min-height: 0; }
-.status:empty { display: none; }
+.status { margin: 14px 0 0; font-size: 14px; line-height: 1.35; color: #C9CCD1; min-height: 1.35em; } /* reserved, so nothing jumps when it changes */
 
 .facts { display: grid; gap: 6px; margin-top: 20px; }
 .fact {
@@ -85,6 +84,12 @@ canvas { position: fixed; inset: 0; display: block; }
 .town.is-selected .name { background: #5856E0; color: #fff; }
 .town.is-selected .temp { background: #5856E0; color: #E6E5FF; }
 .town[hidden] { display: none; }
+/* No room for the name: a smaller dot, still clickable, named on hover. */
+.town.is-dot .dot { width: 7px; height: 7px; margin: 0 1px; opacity: 0.85; }
+.town.is-dot .temp { display: none; }
+.town.is-dot .name { display: none; position: absolute; left: 16px; top: 2px; }
+.town.is-dot:hover, .town.is-dot:focus-visible { z-index: 2; }
+.town.is-dot:hover .name, .town.is-dot:focus-visible .name { display: block; }
 .town.flip { padding: 0 1.5px 0 0; }
 .town.flip .dot { order: 2; }
 .town:focus-visible { outline: none; }

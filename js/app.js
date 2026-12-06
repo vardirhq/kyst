@@ -82,6 +82,7 @@ function render(quick) {
   const conditions = conditionsAt(time);
   const light = drawBase(base, v.dpr, v.shapes, v.proj, time, conditions, { arctic: t('arctic') },
     { relief: state.relief, lights: state.lights, zoomK: state.zoom.k });
+  if (!quick) updateFacts(conditions, time); // first, so labels can keep clear of it
   placeLabels(conditions, v.proj);
   if (quick) { flow.clear(); return; }
   if (!v.mask) v.mask = landMask(v.shapes, v.proj);
@@ -91,16 +92,21 @@ function render(quick) {
     aurora: auroraField(v.proj, state.aurora, light, conditions, time) };
   flow.setScene(scene);
   if (reduceMotion.matches) flow.still(); else flow.start();
-  updateFacts(conditions, time);
   updateTimeLabel(time);
   if (state.selected) openPanel(state.selected, false);
 }
 
-// Town labels as buttons; lower rank wins where they would overlap.
+// Town labels as buttons; lower rank wins where they would overlap. A town
+// whose name doesn't fit keeps a small dot that can still be clicked, and
+// shows its name on hover. Labels stay clear of the page's own controls.
 const labelButtons = new Map();
 function placeLabels(conditions, proj) {
   const byId = new Map(conditions.map((c) => [c.id, c]));
   const taken = [];
+  for (const el of document.querySelectorAll('.masthead .wordmark, .masthead .tagline, .masthead .clock, .facts, .legend, .corner, .timebar, .credit')) {
+    const r = el.getBoundingClientRect();
+    if (r.width && r.height && getComputedStyle(el).display !== 'none') taken.push({ x0: r.left, y0: r.top, x1: r.right, y1: r.bottom });
+  }
   const order = [...TOWNS].sort((a, b) => a.rank - b.rank || a.lat - b.lat);
   const small = state.view.w < 600;
   for (const town of order) {
@@ -117,23 +123,33 @@ function placeLabels(conditions, proj) {
     }
     const c = byId.get(town.id);
     const [x, y] = proj.project(town.lon, town.lat);
-    b.querySelector('.temp').textContent = c.now ? deg(c.now.temp) : '';
+    const temp = c.now ? deg(c.now.temp) : '';
+    b.querySelector('.temp').textContent = temp;
+    b.setAttribute('aria-label', temp ? `${town.name} ${temp}` : town.name);
     b.classList.toggle('is-selected', state.selected === town.id);
     // The dot sits on the town; the text runs right, or left if right is taken.
     b.hidden = false;
-    b.classList.remove('flip');
+    b.classList.remove('flip', 'is-dot');
     const bw = b.offsetWidth, bh = 22;
     const right = { x0: x - 6, y0: y - bh / 2, x1: x - 6 + bw, y1: y + bh / 2 };
     const left = { x0: x + 6 - bw, y0: right.y0, x1: x + 6, y1: right.y1 };
-    const fits = (box) => box.x0 >= 0 && box.x1 <= state.view.w &&
+    const dot = { x0: x - 4.5, y0: y - 4.5, x1: x + 4.5, y1: y + 4.5 };
+    const inView = (box) => box.x0 >= 0 && box.x1 <= state.view.w && box.y0 >= 0 && box.y1 <= state.view.h;
+    const fits = (box) => inView(box) &&
       !taken.some((r) => box.x0 < r.x1 && box.x1 > r.x0 && box.y0 < r.y1 && box.y1 > r.y0);
-    const box = fits(right) ? right : fits(left) ? left : null;
+    const keep = state.selected === town.id;
+    const crowded = small && state.zoom.k < 2 && town.rank > 2;
+    let box = crowded ? null : fits(right) ? right : fits(left) ? left : null;
+    if (!box && keep) box = right;
+    const asDot = !box && fits(dot);
+    if (asDot) box = dot;
     const flip = box === left;
     b.classList.toggle('flip', flip);
+    b.classList.toggle('is-dot', asDot);
+    b.title = asDot ? (temp ? `${town.name} ${temp}` : town.name) : '';
     b.style.transform = `translate(${Math.round(flip ? x + 6 - bw : x - 6)}px, ${Math.round(y - 11)}px)`;
-    const keep = state.selected === town.id;
-    b.hidden = !keep && (!box || (small && state.zoom.k < 2 && town.rank > 2));
-    if (!b.hidden) taken.push(box || right);
+    b.hidden = !box;
+    if (box) taken.push(box);
   }
 }
 
