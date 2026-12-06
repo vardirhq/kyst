@@ -2,6 +2,8 @@
 // chance of seeing aurora overhead, for the next 30 to 90 minutes.
 // https://www.swpc.noaa.gov/products/aurora-30-minute-forecast (public domain)
 
+import { nearnessAt } from './map.js';
+
 const API = 'https://services.swpc.noaa.gov/json/ovation_aurora_latest.json';
 const LON0 = -20, LON1 = 60, LAT0 = 45, LAT1 = 85;
 const HOUR = 3600000;
@@ -84,7 +86,9 @@ export function auroraField(proj, aurora, light, conditions, time) {
         sc += cl * wt; sw += wt;
       }
       const cloud = sw ? sc / sw : 0;
-      I[k] = Math.min(1, (chance - 3) / 22) * dark * (1 - 0.6 * cloud) * weight;
+      // Dimmer in the fog beyond Norway, so the coast keeps the eye.
+      const focus = 0.4 + 0.6 * nearnessAt(i * cell, j * cell);
+      I[k] = Math.min(1, (chance - 3) / 22) * dark * (1 - 0.6 * cloud) * weight * focus;
       if (I[k] > 0.01) active.push(k);
     }
   }

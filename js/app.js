@@ -258,17 +258,33 @@ function applyLang() {
   if (state.view && state.forecasts.size) render();
 }
 
-// Drag to pan; pinch or scroll to zoom. Frames redraw the map only, and the
-// wind comes back a moment after the gesture ends.
+// Drag to pan; pinch or scroll to zoom. While the gesture lasts, the layers
+// already drawn are moved and scaled as they are, so the map, wind, clouds
+// and labels move together under the finger and nothing disappears. A
+// moment after it ends, everything is drawn afresh, sharp, for the new view.
 function setupGestures() {
   const pointers = new Map();
-  let settle = null, frame = null, pinch = null;
+  const layers = [base, skyC, trailC, fxC, labelsEl];
+  let settle = null, frame = null, pinch = null, from = null;
+  const begin = () => { if (!from) from = { ...state.zoom }; };
+  const follow = () => {
+    const z = state.zoom, g = z.k / from.k;
+    const t = `translate(${z.x - from.x * g}px, ${z.y - from.y * g}px) scale(${g})`;
+    for (const el of layers) el.style.transform = t;
+  };
   const schedule = () => {
-    if (!frame) frame = requestAnimationFrame(() => { frame = null; reproject(); render(true); });
+    if (!frame) frame = requestAnimationFrame(() => { frame = null; if (from) follow(); });
     clearTimeout(settle);
-    settle = setTimeout(() => { if (state.forecasts.size) render(); }, 180);
+    settle = setTimeout(function done() {
+      if (pointers.size) { settle = setTimeout(done, 120); return; } // still touching
+      from = null;
+      for (const el of layers) el.style.transform = '';
+      reproject();
+      if (state.forecasts.size) render(); else render(true);
+    }, 180);
   };
   const zoomAt = (px, py, f) => {
+    begin();
     const z = state.zoom, k = Math.max(1, Math.min(6, z.k * f)), g = k / z.k;
     z.x = px - (px - z.x) * g; z.y = py - (py - z.y) * g; z.k = k;
     clampZoom(); schedule();
@@ -289,19 +305,24 @@ function setupGestures() {
     const cur = [e.clientX, e.clientY];
     pointers.set(e.pointerId, cur);
     if (pointers.size === 1) {
+      begin();
       state.zoom.x += cur[0] - prev[0]; state.zoom.y += cur[1] - prev[1];
       clampZoom(); schedule();
     } else if (pointers.size === 2) {
       const [a, b] = [...pointers.values()];
       const d = Math.hypot(a[0] - b[0], a[1] - b[1]), mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2;
       if (pinch) {
+        begin();
         state.zoom.x += mx - pinch.mx; state.zoom.y += my - pinch.my;
         zoomAt(mx, my, d / pinch.d);
       }
       pinch = { d, mx, my };
     }
   });
-  const end = (e) => { pointers.delete(e.pointerId); pinch = null; };
+  const end = (e) => {
+    pointers.delete(e.pointerId); pinch = null;
+    if (from) schedule();
+  };
   base.addEventListener('pointerup', end);
   base.addEventListener('pointercancel', end);
   base.addEventListener('dblclick', (e) => zoomAt(e.clientX, e.clientY, 2));

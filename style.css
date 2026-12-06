@@ -10,7 +10,7 @@ body {
 }
 button { font: inherit; color: inherit; }
 
-canvas { position: fixed; inset: 0; display: block; }
+canvas { position: fixed; inset: 0; display: block; transform-origin: 0 0; }
 #sky, #trail, #fx { pointer-events: none; }
 
 .glass {
@@ -61,7 +61,7 @@ canvas { position: fixed; inset: 0; display: block; }
 .sw-dusk { background: linear-gradient(90deg, #46609C, #E59668); opacity: 0.85; }
 
 /* ── Town labels ──────────────────────────────────────────── */
-.labels { position: fixed; inset: 0; pointer-events: none; }
+.labels { position: fixed; inset: 0; pointer-events: none; transform-origin: 0 0; }
 .town {
   position: absolute; left: 0; top: 0;
   display: flex; align-items: center; gap: 5px;

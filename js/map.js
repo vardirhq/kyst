@@ -112,8 +112,12 @@ function lightGrid(proj, time, cell) {
     dayAlpha: toCanvas(day, [255, 255, 255], 1),
     blue: toCanvas(blue, COLORS.blueHour, 0.5),
     dusk: toCanvas(glow, COLORS.twilight, 0.5),
-    // Sunlight at a screen point, 0 to 1.
-    at(px, py) { return day[idx(px, py)]; },
+    // Sunlight at a screen point, 0 to 1, blended between grid points.
+    at(px, py) {
+      const fx = Math.max(0, Math.min(gw - 1.001, px / cell)), fy = Math.max(0, Math.min(gh - 1.001, py / cell));
+      const i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, k = j * gw + i;
+      return (day[k] * (1 - tx) + day[k + 1] * tx) * (1 - ty) + (day[k + gw] * (1 - tx) + day[k + gw + 1] * tx) * ty;
+    },
     // Sun elevation in degrees at a screen point.
     elAt(px, py) { return elev[idx(px, py)]; },
     cellW: gw * cell, cellH: gh * cell,
@@ -163,6 +167,83 @@ let spare = null;
 function scratch(w, h) {
   if (!spare || spare.width !== w || spare.height !== h) spare = makeCanvas(w, h);
   return spare;
+}
+
+// Fog of war: the forecasts cover Norway, so everything farther away fades
+// into haze. Nearness comes from Norway's shape, blurred over ~120 km; the
+// mask only changes with the view, so it is kept until the view moves.
+const FOG_CELL = 8;
+const FOG_KM = 120;
+let fogMask = null;
+function nearNorway(shapes, proj) {
+  if (fogMask && fogMask.shapes === shapes) return fogMask;
+  const r = Math.max(2, Math.round((FOG_KM * proj.kmToPx) / FOG_CELL)); // blur radius, cells
+  const pad = r * 2;
+  const gw = Math.ceil(proj.width / FOG_CELL) + 1 + pad * 2, gh = Math.ceil(proj.height / FOG_CELL) + 1 + pad * 2;
+  const c = makeCanvas(gw, gh);
+  const x = c.getContext('2d', { willReadFrequently: true });
+  x.setTransform(1 / FOG_CELL, 0, 0, 1 / FOG_CELL, pad, pad);
+  x.fillStyle = '#000';
+  x.fill(shapes.norway);
+  const data = x.getImageData(0, 0, gw, gh).data;
+  const inside = new Float32Array(gw * gh);
+  for (let k = 0; k < inside.length; k++) inside[k] = data[k * 4 + 3] / 255;
+  // Three box blurs, across and down, come close to a Gaussian.
+  let a = Float32Array.from(inside), b = new Float32Array(gw * gh);
+  const pass = (src, dst, w, h, step, stride) => {
+    for (let line = 0; line < (step === 1 ? h : w); line++) {
+      const base = step === 1 ? line * w : line;
+      const n = step === 1 ? w : h;
+      let sum = 0;
+      for (let i = -r; i <= r; i++) sum += src[base + Math.max(0, Math.min(n - 1, i)) * stride];
+      for (let i = 0; i < n; i++) {
+        dst[base + i * stride] = sum / (2 * r + 1);
+        sum += src[base + Math.min(n - 1, i + r + 1) * stride] - src[base + Math.max(0, i - r) * stride];
+      }
+    }
+  };
+  for (let k = 0; k < 3; k++) {
+    pass(a, b, gw, gh, 1, 1); [a, b] = [b, a];
+    pass(a, b, gw, gh, 0, gw); [a, b] = [b, a];
+  }
+  const near = new Float32Array(gw * gh);
+  for (let k = 0; k < near.length; k++) {
+    const t = Math.max(0, Math.min(1, a[k] / 0.3));
+    near[k] = Math.max(inside[k], t * t * (3 - 2 * t));
+  }
+  const canvas = makeCanvas(gw, gh);
+  fogMask = { shapes, near, gw, gh, pad, canvas, img: canvas.getContext('2d').createImageData(gw, gh) };
+  return fogMask;
+}
+
+// How near Norway a screen point is, 1 inside to 0 deep in the fog.
+export function nearnessAt(x, y) {
+  const f = fogMask;
+  if (!f) return 1;
+  const i = Math.max(0, Math.min(f.gw - 1, Math.round(x / FOG_CELL) + f.pad));
+  const j = Math.max(0, Math.min(f.gh - 1, Math.round(y / FOG_CELL) + f.pad));
+  return f.near[j * f.gw + i];
+}
+
+function drawFog(ctx, shapes, proj, light) {
+  const f = nearNorway(shapes, proj);
+  const d = f.img.data;
+  for (let j = 0; j < f.gh; j++) {
+    for (let i = 0; i < f.gw; i++) {
+      const k = j * f.gw + i, o = k * 4;
+      const fog = 1 - f.near[k];
+      if (fog <= 0.001) { d[o + 3] = 0; continue; }
+      const day = light.at((i - f.pad) * FOG_CELL, (j - f.pad) * FOG_CELL);
+      const col = mixColor([10, 14, 24], [208, 211, 210], day);
+      d[o] = col[0]; d[o + 1] = col[1]; d[o + 2] = col[2];
+      d[o + 3] = fog * (165 - 35 * day);
+    }
+  }
+  f.canvas.getContext('2d').putImageData(f.img, 0, 0);
+  ctx.save();
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(f.canvas, -f.pad * FOG_CELL, -f.pad * FOG_CELL, f.gw * FOG_CELL, f.gh * FOG_CELL);
+  ctx.restore();
 }
 
 // One soft warm dot, drawn many times for the lights of towns and villages.
@@ -245,6 +326,9 @@ export function drawBase(canvas, dpr, shapes, proj, time, conditions, labels, ex
   // Clouds, then the lights, dimmed and spread where clouds cover them.
   const cloudAt = drawClouds(ctx, proj, conditions, light, time, zoomK);
   if (lights) drawLights(ctx, proj, light, lights, zoomK, cloudAt);
+
+  // Beyond the forecasts' reach, fog.
+  drawFog(ctx, shapes, proj, light);
 
   // Coastline, faint so the light does the work.
   ctx.lineWidth = 0.6;
