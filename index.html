@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Kyst — norskekysten akkurat nå</title>
+<meta name="description" content="Vind, nedbør, skyer og lys langs hele norskekysten, levende og i sanntid. Værdata fra MET Norway.">
+<meta name="theme-color" content="#0B111C">
+<meta property="og:title" content="Kyst — norskekysten akkurat nå">
+<meta property="og:description" content="Vind, nedbør, skyer og lys langs hele norskekysten, levende og i sanntid.">
+<meta property="og:type" content="website">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+<link rel="preconnect" href="https://api.met.no" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<canvas id="base" aria-hidden="true"></canvas>
+<canvas id="trail" aria-hidden="true"></canvas>
+<canvas id="fx" aria-hidden="true"></canvas>
+<div id="labels" class="labels"></div>
+
+<header class="masthead">
+  <h1 class="wordmark">Kyst</h1>
+  <p class="tagline" id="tagline" data-t="tagline">Norskekysten, akkurat nå</p>
+  <p class="clock" id="clock"></p>
+  <p class="status" id="status" role="status" aria-live="polite"></p>
+  <div class="facts" id="facts"></div>
+  <ul class="legend">
+    <li><span class="sw sw-wind"></span><span data-t="wind">Vind</span></li>
+    <li><span class="sw sw-rain"></span><span data-t="rain">Regn</span></li>
+    <li><span class="sw sw-snow"></span><span data-t="snow">Snø</span></li>
+    <li><span class="sw sw-dusk"></span><span data-t="twilightLegend">Skumring</span></li>
+  </ul>
+</header>
+
+<div class="corner">
+  <button class="reset" id="reset" type="button" data-t="wholeCoast">Hele kysten</button>
+  <button class="lang" id="lang" type="button">EN</button>
+</div>
+
+<aside class="panel" id="panel" hidden aria-live="polite"></aside>
+
+<footer class="timebar">
+  <button class="play" id="play" type="button"><span class="play-i" aria-hidden="true"></span></button>
+  <div class="track">
+    <label class="time-label" for="time" id="timeLabel"></label>
+    <input type="range" id="time" min="0" max="48" step="1" value="0">
+  </div>
+</footer>
+
+<p class="credit"><span data-t="credit">Værdata fra MET Norway · Kart fra Natural Earth · Laget av</span> <a href="https://vardir.no">Vardir</a></p>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
