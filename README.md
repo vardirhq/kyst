@@ -3,8 +3,8 @@
 The Norwegian coast, right now: wind, rain, snow, cloud and light along the whole coast from Lindesnes to Nordkapp, drawn live from real forecasts.
 
 - **Light** follows the real sun: day, twilight, night and polar night, computed for every point on the map.
-- **Wind** streams over the sea, interpolated between 48 forecast points along the coast and offshore.
-- **Rain and snow** fall around the places that have them; **cloud cover** veils the map.
+- **Wind** streams over the sea near the coast, interpolated between 48 forecast points and coloured by strength, from faint for calm air to orange for gales.
+- **Rain and snow** (blue streaks and white flakes) fall around the places that have them; **cloud cover** veils the map.
 - **Time slider**: drag or press play to watch the next 48 hours.
 - **Towns**: click one for its 48-hour strip with temperature, rain, wind, night and sunrise and sunset (or polar night).
 - **Zoom**: scroll or pinch to zoom, drag to move.
