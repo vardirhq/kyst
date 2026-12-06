@@ -23,11 +23,17 @@ const smooth = (a, b, x) => {
   return t * t * (3 - 2 * t);
 };
 
-// 0 at night, 1 in daylight, eased through civil twilight.
-export const daylight = (el) => smooth(-7, 3, el);
+// Sunlight on the ground: none until the sun is nearly up, full a few
+// degrees above the horizon. In the polar night, with the sun below the
+// horizon all day, this stays at 0.
+export const daylight = (el) => smooth(-2, 4, el);
 
-// Strongest around sunset and sunrise, gone in full day and full night.
-export const twilight = (el) => Math.max(0, 1 - Math.abs(el + 1.5) / 6.5);
+// The dim blue light of twilight, civil and nautical: from the sun 12°
+// below the horizon until it is up. Also the polar night's midday.
+export const blueHour = (el) => smooth(-12, -2, el);
+
+// Warm light where the sun is right at the horizon, rising or setting.
+export const sunGlow = (el) => Math.max(0, 1 - Math.abs(el - 0.5) / 3);
 
 // Start of the calendar day in Norway containing `time`, as a UTC timestamp.
 export function osloDayStart(time) {

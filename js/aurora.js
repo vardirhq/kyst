@@ -74,7 +74,8 @@ export function auroraField(proj, aurora, light, conditions, time) {
       lon[k] = lo; lat[k] = la;
       const chance = aurora.value(lo, la);
       if (chance < 3) continue;
-      const dark = 1 - smooth(0, 0.6, light.at(i * cell, j * cell));
+      // Aurora shows once the sky is dark: the sun 4° below the horizon or more.
+      const dark = 1 - smooth(-10, -4, light.elAt(i * cell, j * cell));
       if (dark <= 0) continue;
       let sc = 0, sw = 0;
       for (const [plon, plat, cos, cl] of clouds) {

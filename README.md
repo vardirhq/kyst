@@ -2,12 +2,13 @@
 
 The Norwegian coast, right now: wind, rain, snow, cloud and light along the whole coast from Lindesnes to Nordkapp, drawn live from real forecasts.
 
-- **Light** follows the real sun: day, twilight, night and polar night, computed for every point on the map.
+- **Light** follows the real sun: sunlight only where the sun is up, the blue light of twilight (and of the polar night's midday), warm light only where the sun is at the horizon, computed for every point on the map.
 - **Wind** streams over the sea near the coast, interpolated between 48 forecast points and coloured by strength, from faint for calm air to orange for gales.
 - **Northern lights** from NOAA's live aurora forecast: green curtains where aurora is likely, the sky is dark and the clouds allow.
 - **Relief**: shaded mountains and fjords, lit from the north-west, by day and by moonlight.
 - **Lights** of every town and village in the dark, sized by population.
-- **Rain and snow** (blue streaks and white flakes) fall around the places that have them; **cloud cover** veils the map.
+- **Clouds** from the forecast cover: scattered where it is partly cloudy, closed where it is overcast, drifting with the wind, with shadows by day. Town lights glow dimly through them at night.
+- **Rain and snow** (blue streaks and white flakes) fall around the places that have them.
 - **Time slider**: drag or press play to watch the next 48 hours.
 - **Towns**: click one for its 48-hour strip with temperature, rain, wind, night and sunrise and sunset (or polar night).
 - **Zoom**: scroll or pinch to zoom, drag to move.
@@ -28,6 +29,7 @@ js/app.js         State, layout, labels, time, zoom and pan
 js/map.js         Projection and the static layer: sea, land, sunlight, clouds, graticule
 js/flow.js        Wind streaks, rain, snow and the aurora's motion
 js/aurora.js      NOAA aurora forecast client and the aurora field
+js/clouds.js      Clouds from the forecast cover
 js/panel.js       Town panel and 48-hour strip
 js/weather.js     MET Norway Locationforecast client
 js/sun.js         Sun elevation, sunrise and sunset

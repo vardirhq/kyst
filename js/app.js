@@ -274,7 +274,7 @@ function setupGestures() {
     clampZoom(); schedule();
   };
   window.addEventListener('wheel', (e) => {
-    if (e.target.closest('.panel, .facts')) return;
+    if (e.target instanceof Element && e.target.closest('.panel, .facts')) return;
     e.preventDefault();
     zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0012)));
   }, { passive: false });

@@ -58,7 +58,7 @@ canvas { position: fixed; inset: 0; display: block; }
 .sw-rain { background: repeating-linear-gradient(95deg, transparent 0 3px, #96BEFF 3px 4.5px); }
 .sw-snow { background: radial-gradient(circle, #fff 1px, transparent 1.4px) 0 0 / 5px 5px; }
 .sw-aurora { background: linear-gradient(180deg, rgba(175,100,255,.7), #46FFA5 60%, rgba(70,255,165,.2)); filter: blur(.3px); }
-.sw-dusk { background: #E59668; opacity: 0.8; }
+.sw-dusk { background: linear-gradient(90deg, #46609C, #E59668); opacity: 0.85; }
 
 /* ── Town labels ──────────────────────────────────────────── */
 .labels { position: fixed; inset: 0; pointer-events: none; }

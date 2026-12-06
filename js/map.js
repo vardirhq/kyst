@@ -1,7 +1,8 @@
 // Projection and the static layer: sea, land, sunlight, clouds, graticule.
 // The static layer is redrawn when the window size or the shown time changes.
 
-import { sunElevation, daylight, twilight } from './sun.js';
+import { sunElevation, daylight, blueHour, sunGlow } from './sun.js';
+import { drawClouds } from './clouds.js';
 
 const K = Math.cos(64 * Math.PI / 180); // keeps shapes right around mid-Norway
 const BOUNDS = { west: 4.2, east: 31.6, south: 57.7, north: 71.4 };
@@ -11,6 +12,7 @@ export const COLORS = {
   landDay: [239, 238, 233], landNight: [38, 46, 61],
   nbDay: [222, 220, 212], nbNight: [27, 33, 45],
   twilight: [229, 150, 104],
+  blueHour: [70, 96, 156],
   cloudDay: [190, 197, 206], cloudNight: [112, 126, 150],
 };
 // Extent of data/relief.jpg, a hillshade baked on this same projection
@@ -83,13 +85,14 @@ function makeCanvas(w, h) {
 // Daylight sampled on a coarse grid; drawImage smooths it into a gradient.
 function lightGrid(proj, time, cell) {
   const gw = Math.ceil(proj.width / cell) + 1, gh = Math.ceil(proj.height / cell) + 1;
-  const day = new Float32Array(gw * gh), dusk = new Float32Array(gw * gh);
+  const day = new Float32Array(gw * gh), blue = new Float32Array(gw * gh);
+  const glow = new Float32Array(gw * gh), elev = new Float32Array(gw * gh);
   for (let j = 0; j < gh; j++) {
     for (let i = 0; i < gw; i++) {
       const [lon, lat] = proj.unproject(i * cell, j * cell);
       const el = sunElevation(time, Math.max(-89, Math.min(89, lat)), lon);
-      day[j * gw + i] = daylight(el);
-      dusk[j * gw + i] = twilight(el);
+      const k = j * gw + i;
+      day[k] = daylight(el); blue[k] = blueHour(el); glow[k] = sunGlow(el); elev[k] = el;
     }
   }
   const toCanvas = (values, color, maxAlpha) => {
@@ -103,14 +106,16 @@ function lightGrid(proj, time, cell) {
     x.putImageData(img, 0, 0);
     return c;
   };
+  const idx = (px, py) => Math.max(0, Math.min(gh - 1, Math.round(py / cell))) * gw
+    + Math.max(0, Math.min(gw - 1, Math.round(px / cell)));
   return {
     dayAlpha: toCanvas(day, [255, 255, 255], 1),
-    dusk: toCanvas(dusk, COLORS.twilight, 0.55),
-    at(px, py) {
-      const i = Math.max(0, Math.min(gw - 1, Math.round(px / cell)));
-      const j = Math.max(0, Math.min(gh - 1, Math.round(py / cell)));
-      return day[j * gw + i];
-    },
+    blue: toCanvas(blue, COLORS.blueHour, 0.5),
+    dusk: toCanvas(glow, COLORS.twilight, 0.5),
+    // Sunlight at a screen point, 0 to 1.
+    at(px, py) { return day[idx(px, py)]; },
+    // Sun elevation in degrees at a screen point.
+    elAt(px, py) { return elev[idx(px, py)]; },
     cellW: gw * cell, cellH: gh * cell,
   };
 }
@@ -177,7 +182,7 @@ function glowSprite() {
 }
 
 // Places with people, lit where it is dark. `lights` is [[lon, lat, pop]].
-function drawLights(ctx, proj, light, lights, zoomK) {
+function drawLights(ctx, proj, light, lights, zoomK, cloudAt) {
   const sprite = glowSprite();
   const grow = Math.sqrt(zoomK);
   ctx.save();
@@ -187,8 +192,9 @@ function drawLights(ctx, proj, light, lights, zoomK) {
     if (x < -40 || y < -40 || x > proj.width + 40 || y > proj.height + 40) continue;
     const dark = 1 - light.at(x, y);
     if (dark < 0.05) continue;
-    const r = (2.2 + Math.sqrt(pop) / 55) * grow;
-    ctx.globalAlpha = Math.min(1, 0.22 + Math.log10(pop) / 9) * dark;
+    const cloud = cloudAt ? cloudAt(x, y) : 0;
+    const r = (2.2 + Math.sqrt(pop) / 55) * grow * (1 + cloud * 0.8);
+    ctx.globalAlpha = Math.min(1, 0.22 + Math.log10(pop) / 9) * dark * (1 - cloud * 0.5);
     ctx.drawImage(sprite, x - r, y - r, r * 2, r * 2);
   }
   ctx.restore();
@@ -206,6 +212,11 @@ export function drawBase(canvas, dpr, shapes, proj, time, conditions, labels, ex
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(scenes.night, 0, 0);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  // Twilight's blue light over the night, before any sunlight.
+  ctx.save();
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(light.blue, 0, 0, light.cellW, light.cellH);
+  ctx.restore();
   const day = scratch(canvas.width, canvas.height);
   const dctx = day.getContext('2d');
   dctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -219,32 +230,20 @@ export function drawBase(canvas, dpr, shapes, proj, time, conditions, labels, ex
   ctx.drawImage(day, 0, 0);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-  // Warm band where the sun is just below or above the horizon.
+  // Warm light only where the sun is right at the horizon.
   ctx.save();
   ctx.globalCompositeOperation = 'soft-light';
   ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(light.dusk, 0, 0, light.cellW, light.cellH);
   ctx.globalCompositeOperation = 'source-over';
-  ctx.globalAlpha = 0.35;
+  ctx.globalAlpha = 0.3;
   ctx.drawImage(light.dusk, 0, 0, light.cellW, light.cellH);
   ctx.restore();
 
-  if (lights) drawLights(ctx, proj, light, lights, zoomK);
 
-  // Cloud cover as soft veils around each forecast point.
-  const r = 115 * proj.kmToPx;
-  for (const c of conditions) {
-    if (!c.now || c.now.cloud < 8) continue;
-    const [x, y] = proj.project(c.lon, c.lat);
-    const col = mixColor(COLORS.cloudNight, COLORS.cloudDay, light.at(x, y));
-    const a = (c.now.cloud / 100) * 0.2;
-    const g = ctx.createRadialGradient(x, y, 0, x, y, r);
-    g.addColorStop(0, css(col, a));
-    g.addColorStop(0.6, css(col, a * 0.55));
-    g.addColorStop(1, css(col, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(x - r, y - r, r * 2, r * 2);
-  }
+  // Clouds, then the lights, dimmed and spread where clouds cover them.
+  const cloudAt = drawClouds(ctx, proj, conditions, light, time, zoomK);
+  if (lights) drawLights(ctx, proj, light, lights, zoomK, cloudAt);
 
   // Coastline, faint so the light does the work.
   ctx.lineWidth = 0.6;
